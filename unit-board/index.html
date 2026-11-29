@@ -112,7 +112,7 @@
 </head>
 <body>
 <header>
-  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.72 · 23-Nov-2026</span></h1>
+  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.73 · 29-Nov-2026</span></h1>
   Unit <select id="unitSel" onchange="switchUnit()"></select>
   <span style="display:flex;gap:5px;align-items:center;font-size:12px;opacity:.95">· <input type="date" id="dateInp" onchange="onDatePick()" title="Pick a date to look back" style="font:inherit;padding:2px 6px;border-radius:5px;border:0"><button id="todayBtn" onclick="goToday()" style="display:none;font:inherit;font-weight:700;background:#2a4ea0;color:#fff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">Today</button><button id="histBtn" onclick="openHist()" title="Jump to a unit + date you entered before" style="font:inherit;font-weight:700;background:#1f3a78;color:#cfe0ff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">🕑 History</button></span>
   <span id="syncst" class="syncst" onclick="syncSetup()" title="Cross-device sync — click to set your private passphrase (same on every device)">sync off</span>
@@ -368,6 +368,14 @@ function rsIntroBlock(d){
   }
   return '<div class="intro">'+rsMed(rsEsc(txt))+'</div>';
 }
+// Presentation — folded under the one-liner (v2.73, 29-Nov-2026). Native <details>: no script, works in fullscreen / new window / History.
+// Closed by default; a closed fold is not printed, an open one prints.
+function rsPresBlock(d){
+  var lines=rsLines(d.presentation).map(rsFlat).filter(function(l){return String(l).trim();});
+  if(!lines.length)return '';
+  return '<details class="pres"><summary>Presentation</summary><ul>'
+    +lines.map(function(l){return '<li>'+rsMed(rsFlag(l))+'</li>';}).join('')+'</ul></details>';
+}
 // Relevant PMHx — ONLY items that bear on the current diagnosis/treatment (curated by regular Claude in pmhx_relevant[]).
 function rsPmhxBlock(d){
   var items=rsLines(d.pmhx_relevant);
@@ -409,6 +417,7 @@ function renderRoundingSheet(d){
    +'.strip{border:1px solid #666;padding:3px 8px;margin-bottom:5px;font-size:9pt;line-height:1.45;break-inside:avoid;background:#fafafa}'
    +'.strip .sl{font-weight:800;text-transform:uppercase;font-size:7pt;letter-spacing:.4px;color:#333;margin-right:5px}'
    +'.intro{border-left:3px solid #1a3c8f;background:#f4f7fd;padding:5px 10px;margin-bottom:5px;font-size:10pt;line-height:1.4;font-weight:600;color:#12213f;break-inside:avoid}'
+   +'.pres{border:1px solid #9fb3dd;border-radius:3px;background:#fff;margin-bottom:5px;font-size:9.6pt;line-height:1.4}.pres summary{cursor:pointer;padding:4px 10px;font-weight:700;color:#1a3c8f;background:#f4f7fd}.pres[open] summary{border-bottom:1px solid #d5dff3}.pres ul{margin:0;padding:5px 10px 6px 26px}.pres li{padding:1px 0}@media print{.pres:not([open]){display:none}}'
    +'.pmhx{border:1px dashed #999;padding:4px 9px;margin-bottom:5px;font-size:9pt;line-height:1.4;background:#fafafa;break-inside:avoid}.pmhx .sl{font-weight:800;text-transform:uppercase;font-size:7pt;letter-spacing:.4px;color:#333;margin-right:5px}'
    +'.ovn{border:1px solid #666;padding:5px 9px;margin-bottom:5px;break-inside:avoid;background:#fff}.ovn h3{font-size:7.6pt;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#333;margin-bottom:3px}.ovn ul{margin:0;padding-left:15px;font-size:8.9pt;line-height:1.4}.ovn li{padding:1px 0}.ovn li.warn{color:#b02020;font-weight:600}'
    +'.medflag{color:#7a3f00;background:#fff2d9;font-style:italic;font-weight:600;padding:0 3px;border-radius:2px;white-space:nowrap}'
@@ -447,7 +456,7 @@ function renderRoundingSheet(d){
     +((_hp.expansion||_hp.hospSuffix)?'<div class="dx" style="color:#1a3c8f;font-weight:700">'+[_hp.expansion,_hp.hospSuffix].filter(Boolean).map(rsEsc).join(' · ')+'</div>':'')
     +(dx?'<div class="dx">Dx: '+rsEsc(dx)+'</div>':'')+'</div>'
     +'<div class="hdr-r"><div class="date">'+rsDate()+'</div><div class="day">ICU Day '+day+'</div>'+(_hp.showHospBadge?'<div class="day" style="background:#1a3c8f;margin-top:2px">Hosp Day '+_tot.hospDay+'</div>':'')+'</div></div>'
-    +rsIntroBlock(d)+rsPmhxBlock(d)
+    +rsIntroBlock(d)+rsPresBlock(d)+rsPmhxBlock(d)
     +rsFlagsBlock(d)+rsOvernightBlock(d)+rsTodayBlock(d)+rsSnapBlock(d)+rsLabsBlock(d)+rsInvestigationsBlock(d)+rsProblemsBlock(d)
     +'<div class="foot"><div class="legend">† = inferred / not in signed SCM &nbsp;·&nbsp; (H) high &nbsp;·&nbsp; (L) low &nbsp;·&nbsp; (HH)/(LL) markedly abnormal &nbsp;·&nbsp; ⚠ safety flag</div>'
     +'<div>Bed '+rsEsc(d.bed)+' · '+rsEsc(unit)+' · '+rsDate()+' · board-generated §23</div></div>'
@@ -3868,6 +3877,7 @@ var MEDS_CSS='.medwrap{flex:1;overflow:auto;padding:16px}.medcard{background:#ff
  +'.medrow.held .medtx{color:#888;font-style:italic}.medrow.nd .medtx{color:#556}'
  +'.medflag{color:#7a3f00;background:#fff2d9;font-style:italic;font-weight:600;padding:0 3px;border-radius:2px}.hi{color:#b02020;font-weight:700}.lo{color:#1a5fb4;font-weight:700}';
 (function(){ var st=document.createElement('style'); st.textContent=MEDS_CSS; document.head.appendChild(st); })();
+var rndPresOpen={};
 function renderRounding(view){
   if(current==null||!beds[current]||!bd(current)){
     view.innerHTML='<div class="panel"><div class="stub">Pick a bed on the left to see its <b>rounding sheet</b> — a one-page, presentation-ready summary (one-liner · relevant PMHx · overnight · problem list in priority). Use <b>🖨 Print / Save PDF</b> to take it to rounds.</div></div>';
@@ -3882,7 +3892,11 @@ function renderRounding(view){
     +'<button class="rndbtn" onclick="roundSheetForCurrent()" title="Pop the sheet into its own window — keep the board live on another monitor / device">⧉ New window</button>'
     +'<button class="rndprint" onclick="printRounding()">🖨 Print / Save PDF</button></div>'
     +'<iframe id="rndframe" class="rndframe"></iframe></div>';
-  var f=document.getElementById('rndframe'); if(f){ f.srcdoc=html; }
+  var f=document.getElementById('rndframe'); if(f){
+    var bedKey=unit+'|'+curDate()+'|'+current;   // ▸ Presentation fold: a re-render (sync / save) keeps this bed's fold as the user left it, this session only
+    f.onload=function(){ try{ var p=f.contentDocument.querySelector('details.pres'); if(!p)return; if(rndPresOpen[bedKey])p.open=true;
+      p.addEventListener('toggle',function(){ rndPresOpen[bedKey]=p.open; }); }catch(e){} };
+    f.srcdoc=html; }
 }
 function fullscreenRounding(){ var f=document.getElementById('rndframe'); if(!f)return;
   try{ if(f.requestFullscreen)f.requestFullscreen(); else if(f.webkitRequestFullscreen)f.webkitRequestFullscreen(); else alert('Fullscreen not supported in this browser.'); }
