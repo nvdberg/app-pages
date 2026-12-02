@@ -112,7 +112,7 @@
 </head>
 <body>
 <header>
-  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.73 · 29-Nov-2026</span></h1>
+  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.74 · 02-Dec-2026</span></h1>
   Unit <select id="unitSel" onchange="switchUnit()"></select>
   <span style="display:flex;gap:5px;align-items:center;font-size:12px;opacity:.95">· <input type="date" id="dateInp" onchange="onDatePick()" title="Pick a date to look back" style="font:inherit;padding:2px 6px;border-radius:5px;border:0"><button id="todayBtn" onclick="goToday()" style="display:none;font:inherit;font-weight:700;background:#2a4ea0;color:#fff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">Today</button><button id="histBtn" onclick="openHist()" title="Jump to a unit + date you entered before" style="font:inherit;font-weight:700;background:#1f3a78;color:#cfe0ff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">🕑 History</button></span>
   <span id="syncst" class="syncst" onclick="syncSetup()" title="Cross-device sync — click to set your private passphrase (same on every device)">sync off</span>
@@ -1186,6 +1186,7 @@ var CAP_CSS='.capwrap{height:100%;overflow:auto;padding:16px;background:#eef2f8;
  +'.capbtn{font:inherit;font-size:14px;font-weight:700;background:#1a73e8;color:#fff;border:0;border-radius:7px;padding:7px 12px;cursor:pointer;margin:6px 6px 0 0}'
  +'.capbtn.s{background:#eaf1fd;color:#1a4fa8;border:1px solid #b6cff0}.capbtn.on{background:#12285e;color:#fff;border-color:#12285e}.capbtn.ok{background:#e3f4e6;color:#1e6b2c;border:1px solid #9fd0a8}'
  +'.capins{font-size:14px;color:#445;margin:9px 0 6px}.capsite{font-size:13.5px;font-weight:700;color:#445;margin:8px 0 0}'
+ +'.capjson{display:block;width:100%;box-sizing:border-box;margin:8px 0 2px;border:2px dashed #a9c4ec;border-radius:9px;background:#f6f9fe;padding:10px 12px;font:14.5px/1.4 inherit;color:#1a3c8f;resize:vertical}'
  +'.capzone{border:2px dashed #a9c4ec;border-radius:9px;background:#f6f9fe;padding:16px 12px;text-align:center;color:#3a5a8c;font-size:14.5px;font-weight:600;cursor:pointer;outline:none}'
  +'.capzone:focus,.capzone.over{border-color:#1a73e8;background:#e8f1fe}'
  +'.capres{font-size:14.5px;margin-top:9px;line-height:1.4}.capres.ok{color:#1e6b2c;font-weight:700}.capres.err{color:#a02020;font-weight:600}.capres.wait{color:#556}.capwarn{color:#8a5200;font-weight:600;font-size:14px;margin-top:4px}'
@@ -1218,6 +1219,7 @@ function capPaint(){
     +'<div class="capins"><b>Download</b> the PDF (download icon in the viewer — <b>not</b> Print → Save as PDF) and <b>drag it here</b>, or click to pick the file.</div>'
     +'<div class="capzone" tabindex="0" id="capdrop" onclick="document.getElementById(\'capfile\').click()">Drop the PDF here · or click to choose</div>'
     +'<input type="file" id="capfile" accept="application/pdf,.pdf" style="display:none" onchange="if(this.files[0])capFiles(this.files);this.value=\'\'">'
+    +'<textarea class="capjson" rows="2" placeholder="…or paste the cardiology JSON from a Claude chat here (Ctrl+V)" onpaste="var ta=this;setTimeout(function(){ if(capRosterText(ta.value)) ta.value=\'\'; else if(ta.value.trim()) capSet(\'cardio\',{k:\'err\',t:\'That isn\\\'t the cardiology JSON — it needs \\u201ccardiology\\u201d with year, month and days.\'}); },30)"></textarea>'
     +capResHTML(capRes.cardio)+capCardioPreview()
     +'<details class="capalt"'+(capRes.cardio&&capRes.cardio.k==='err'?' open':'')+'><summary>PDF won\'t read? Use a screenshot instead</summary>'
     +'<div class="capins">1 · Screenshot the calendar (or keep the printed PDF). 2 · <button class="capbtn s" style="margin:0 2px" onclick="copyText(CAP_CARD_PROMPT);this.textContent=\'✓ Prompt copied\'">Copy prompt</button> and paste it into a Claude chat with the screenshot attached. 3 · Copy Claude\'s JSON reply and press <b>Ctrl+V</b> anywhere on this tab. You still get the preview grid to check before anything uploads.</div></details></div>';
@@ -1244,11 +1246,18 @@ function capOnPaste(e){ if(typeof section==='undefined'||section!=='capture') re
   var tg=e.target; if(tg&&/^(TEXTAREA|INPUT)$/.test(tg.tagName||'')) return;   // the rail's bed-JSON box etc. keep working as usual
   e.preventDefault(); e.stopPropagation();
   var text=cd.getData('text/plain')||'', html=cd.getData('text/html')||'';
-  if(/requirementsPerDay/.test(text)) return capPetalPaste(text);
-  if(/"cardiology"\s*:/.test(text)||(/"stemi_day"/.test(text)&&/"days"/.test(text))){ capCardio=null;
-    try{ var CP=capParseCardioJson(text,new Date().toISOString()); capCardio={P:CP,blocked:CP.missing.length>0}; return capCardioMsg(); }catch(er){ return capSet('cardio',{k:'err',t:er.message}); } }
+  if(capRosterText(text)) return;
   if(/^\s*%PDF/.test(text)) return capSet('cardio',{k:'err',t:'Copy/paste doesn\'t work for the cardiology list — download the PDF and drag the file here.'});
   capMenuPaste(html,text); }
+// roster JSON (PetalMD export or Claude's cardiology JSON) → handled here. Also called by the rail's bed-JSON box and the
+// Cardiology card's paste box (v2.74, 02-Dec-2026), so a roster pasted in the wrong box still lands. → true when it was a roster.
+function capIsCardioJson(t){ return /"cardiology"\s*:/.test(t)||(/"stemi_day"/.test(t)&&/"days"/.test(t)); }
+function capRosterText(text){ text=String(text||'');
+  if(/requirementsPerDay/.test(text)){ capPetalPaste(text); return true; }
+  if(capIsCardioJson(text)){ capCardio=null;
+    try{ var CP=capParseCardioJson(text,new Date().toISOString()); capCardio={P:CP,blocked:CP.missing.length>0}; capCardioMsg(); }catch(er){ capSet('cardio',{k:'err',t:er.message}); }
+    return true; }
+  return false; }
 function capOnDrop(e){ if(typeof section==='undefined'||section!=='capture') return; e.preventDefault(); e.stopPropagation();
   var fs=e.dataTransfer&&e.dataTransfer.files; if(fs&&fs.length) capFiles(fs); }
 (function(){ if(typeof document==='undefined'||!document.addEventListener) return;
@@ -1453,7 +1462,7 @@ function capvMenuDay(site,date){   // → {day, page, exact, weeks} — the stor
   return best; }
 function capvLabel(l){ return capClean(String(l||'').replace(/\s*top of page[\s\S]*$/i,'')); }
 function capvRealItem(it){ return !/^prior\b.*\bweek\b/i.test(String(it&&it.name||'')); }
-// Menu tidy (v2.72, 23-Nov-2026): some intranet pages are malformed — several labels stacked in one cell with the dishes
+// Menu tidy (v2.72, 23-Nov-2026): some stored rows arrive jumbled (cause not confirmed: the intranet page or our parser) — several labels stacked in one cell with the dishes
 // read across the row ("Today's Soup Lunch Feature Sides Supper Feature"), a missing "Side" label, soup "Lg" prices as
 // nameless rows. Fixed here at display time so stored weeks and future captures both read cleanly.
 var CAPV_LABS=/(caf[ée]\s*pizza|today.?s\s*soup|lunch\s*feature|lunch\s*sides?|supper\s*feature|supper\s*sides?|sides?)/gi;
@@ -2615,6 +2624,8 @@ function loadPaste(){
   if(!guardEdit())return;
   var t=document.getElementById('pjson').value.trim();
   if(!t){ document.getElementById('msg').textContent='Paste a bed JSON (or an array) first.'; return; }
+  if(typeof capRosterText==='function' && (/requirementsPerDay/.test(t)||capIsCardioJson(t))){   // an on-call roster, not a bed → Capture tab (v2.74)
+    document.getElementById('pjson').value=''; showSec('capture'); capRosterText(t); return; }
   captureCurrentBed();                 // persist whatever's open BEFORE the paste overwrites bed data…
   pvGate(t,loadPasteGo); }
 function loadPasteGo(t){
