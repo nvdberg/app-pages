@@ -112,7 +112,7 @@
 </head>
 <body>
 <header>
-  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.80 · 21-Dec-2026</span></h1>
+  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.81 · 21-Dec-2026</span></h1>
   Unit <select id="unitSel" onchange="switchUnit()"></select>
   <span style="display:flex;gap:5px;align-items:center;font-size:12px;opacity:.95">· <input type="date" id="dateInp" onchange="onDatePick()" title="Pick a date to look back" style="font:inherit;padding:2px 6px;border-radius:5px;border:0"><button id="todayBtn" onclick="goToday()" style="display:none;font:inherit;font-weight:700;background:#2a4ea0;color:#fff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">Today</button><button id="histBtn" onclick="openHist()" title="Jump to a unit + date you entered before" style="font:inherit;font-weight:700;background:#1f3a78;color:#cfe0ff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">🕑 History</button></span>
   <span id="syncst" class="syncst" onclick="syncSetup()" title="Cross-device sync — click to set your private passphrase (same on every device)">sync off</span>
@@ -1056,6 +1056,7 @@ function capHtmlRows(html){   // pasted text/html → rows of cells of lines (ke
 // next, so a price belongs to the name ABOVE it (same column). Dishes typed in one cell are kept apart only by a run of &nbsp;.
 var CAP_PLINE=/^(?:(?:sm|lg|small|large|med|md|reg|\d+\s*oz)\b\.?\s*[-–:]?\s*)?(?:\$\s*\d|\d+\.\d\d\b)/i;
 var CAP_MLAB=/(caf[eé]\s*pizza|today.?s\s*soup|chef.?s\s*special|pasqua\s*special|lunch\s*feature|lunch\s*sides?|supper\s*feature|supper\s*sides?|sides?)/gi;
+function capDollar(t){ return capPrice(capPrice(t).replace(/(^|[^$\d.])(\d+\.\d\d)\b/g,'$1$$$2')); }   // "4.99", "Lg- 3.65" typed without the $
 function capGridItems(tb){   // one innermost grid → [{name,price}]; a price without a dish stays nameless so the check below can see it
   var cols={}, seq=[], loose=0;
   function segs(l){ return l.replace(/[ \t\r\n]+/g,' ').split(/(?:\u00a0 ?){4,}/).map(capClean).filter(Boolean); }
@@ -1070,7 +1071,7 @@ function capGridItems(tb){   // one innermost grid → [{name,price}]; a price w
     c+=(+td.getAttribute('colspan')||1); }); });
   function read(list){ var items=[], names=[], multi=false;
     function end(){ if(names.length) (multi?names:[names.join(' ')]).forEach(function(n){ items.push({name:n,price:null}); }); names=[]; multi=false; }
-    list.forEach(function(out){ var ns=out.filter(function(x){ return !x.p; }).map(function(x){ return x.t; }), ps=out.filter(function(x){ return x.p; }).map(function(x){ return capPrice(x.t); });
+    list.forEach(function(out){ var ns=out.filter(function(x){ return !x.p; }).map(function(x){ return x.t; }), ps=out.filter(function(x){ return x.p; }).map(function(x){ return capDollar(x.t); });
       var last=items[items.length-1];
       if(ns.length){ if(!ps.length&&!names.length&&ns.length===1&&last&&last.price&&/^(includes?\b|with\b|and\b|or\b|each\b|ea\b|\()/i.test(ns[0])){ last.price+=' '+ns[0]; return; }
         if(ns.length>1) multi=true; names=names.concat(ns); }
@@ -1083,7 +1084,7 @@ function capGridItems(tb){   // one innermost grid → [{name,price}]; a price w
     end(); return items; }
   var items=[]; Object.keys(cols).map(Number).sort(function(a,b){ return a-b; }).forEach(function(c){ items=items.concat(read(cols[c])); });
   if(loose){ var N=[], P=[]; seq.forEach(function(o){ o.forEach(function(x){ (x.p?P:N).push(x.t); }); });   // columns don't line up → n names, n prices, left to right
-    if(N.length&&N.length===P.length) return N.map(function(n,i){ return {name:n,price:capPrice(P[i])}; }); }
+    if(N.length&&N.length===P.length) return N.map(function(n,i){ return {name:n,price:capDollar(P[i])}; }); }
   return items; }
 function capMenuSection(tr){   // a [heading | nested grid(s)] row → [{label,items}], or null when it is not one
   var td=Array.prototype.filter.call(tr.children,function(x){ return /^(TD|TH)$/.test(x.tagName); });
@@ -1094,6 +1095,9 @@ function capMenuSection(tr){   // a [heading | nested grid(s)] row → [{label,i
   var all=G.reduce(function(a,b){ return a.concat(b); },[]);
   if(labs.length>1&&G.length===labs.length) return labs.map(function(l,i){ return {label:l,items:G[i]}; });   // several headings typed in one cell, one grid each
   if(labs.length>1&&all.length===labs.length) return labs.map(function(l,i){ return {label:l,items:[all[i]]}; });
+  if(labs.length===2&&/feature|special/i.test(labs[0])&&/side/i.test(labs[1])){   // "Supper Feature + Sides" in one grid → split at the big price drop, only if every feature costs more than every side
+    var pr=all.map(function(i){ return capvPnum(i.price); }), cut=0, gap=0; for(var k=1;k<pr.length;k++) if(pr[k-1]-pr[k]>gap){ gap=pr[k-1]-pr[k]; cut=k; }
+    if(cut&&gap>=1&&pr.every(function(x){ return x>0; })&&Math.min.apply(null,pr.slice(0,cut))>Math.max.apply(null,pr.slice(cut))) return [{label:labs[0],items:all.slice(0,cut)},{label:labs[1],items:all.slice(cut)}]; }
   return [{label:labs.length>1?labs.join(' / '):lab,items:all}]; }
 function capTextRows(text){ return String(text||'').split(/\r?\n/).map(function(l){ return l.split('\t').map(function(c){ c=capClean(c); return c?[c]:[]; }); }).filter(function(r){ return r.some(function(c){ return c.length; }); }); }
 function capCellItems(lines, into){   // a cell's lines → [{name,price}] ; a name can wrap over 2–3 lines before its price
