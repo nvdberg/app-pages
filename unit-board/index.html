@@ -112,7 +112,7 @@
 </head>
 <body>
 <header>
-  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.79 · 21-Dec-2026</span></h1>
+  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.80 · 21-Dec-2026</span></h1>
   Unit <select id="unitSel" onchange="switchUnit()"></select>
   <span style="display:flex;gap:5px;align-items:center;font-size:12px;opacity:.95">· <input type="date" id="dateInp" onchange="onDatePick()" title="Pick a date to look back" style="font:inherit;padding:2px 6px;border-radius:5px;border:0"><button id="todayBtn" onclick="goToday()" style="display:none;font:inherit;font-weight:700;background:#2a4ea0;color:#fff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">Today</button><button id="histBtn" onclick="openHist()" title="Jump to a unit + date you entered before" style="font:inherit;font-weight:700;background:#1f3a78;color:#cfe0ff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">🕑 History</button></span>
   <span id="syncst" class="syncst" onclick="syncSetup()" title="Cross-device sync — click to set your private passphrase (same on every device)">sync off</span>
@@ -1047,10 +1047,54 @@ function capHtmlRows(html){   // pasted text/html → rows of cells of lines (ke
   function flush(){ loose.map(capClean).filter(Boolean).forEach(function(l){ rows.push([[l]]); }); loose=['']; }
   function walk(node){ node.childNodes.forEach(function(ch){
     if(ch.nodeType===3){ loose[loose.length-1]+=ch.nodeValue; return; } if(ch.nodeType!==1||/^(SCRIPT|STYLE|HEAD|TITLE)$/.test(ch.tagName)) return;
+    if(ch.tagName==='TR'){ var S=capMenuSection(ch); if(S){ flush(); if(S.length){ var R=[[S.map(function(x){ return x.label; }).join(' ')||'-']]; R.secs=S; rows.push(R); } return; } }
     if(ch.tagName==='TR'&&!ch.querySelector('table')){ flush(); var cells=[]; Array.prototype.forEach.call(ch.children,function(td){ if(/^(TD|TH)$/.test(td.tagName)) cells.push(lines(td,['']).map(capClean).filter(Boolean)); }); rows.push(cells); return; }
     if(BLOCK.test(ch.tagName)) flush(); walk(ch); if(BLOCK.test(ch.tagName)) flush(); }); }
   walk(doc.body||doc); flush(); return rows;
 }
+// The real intranet page (seen 22-Dec-2026): each section row = [heading cell | cell holding a nested grid], names on one grid row and prices on the
+// next, so a price belongs to the name ABOVE it (same column). Dishes typed in one cell are kept apart only by a run of &nbsp;.
+var CAP_PLINE=/^(?:(?:sm|lg|small|large|med|md|reg|\d+\s*oz)\b\.?\s*[-–:]?\s*)?(?:\$\s*\d|\d+\.\d\d\b)/i;
+var CAP_MLAB=/(caf[eé]\s*pizza|today.?s\s*soup|chef.?s\s*special|pasqua\s*special|lunch\s*feature|lunch\s*sides?|supper\s*feature|supper\s*sides?|sides?)/gi;
+function capGridItems(tb){   // one innermost grid → [{name,price}]; a price without a dish stays nameless so the check below can see it
+  var cols={}, seq=[], loose=0;
+  function segs(l){ return l.replace(/[ \t\r\n]+/g,' ').split(/(?:\u00a0 ?){4,}/).map(capClean).filter(Boolean); }
+  function lines(node,acc){ node.childNodes.forEach(function(ch){ if(ch.nodeType===3) acc[acc.length-1]+=ch.nodeValue; else if(ch.nodeType===1&&!/^(SCRIPT|STYLE)$/.test(ch.tagName)){
+    var blk=/^(P|DIV|BR|LI)$/.test(ch.tagName); if(blk) acc.push(''); lines(ch,acc); if(blk) acc.push(''); } }); return acc; }
+  var trs=tb.tagName==='TABLE'?Array.prototype.slice.call(tb.querySelectorAll('tr')):[{children:[tb]}];
+  trs.forEach(function(tr){ var c=0; Array.prototype.forEach.call(tr.children,function(td){ if(!/^(TD|TH)$/.test(td.tagName)) return;
+    lines(td,['']).map(segs).forEach(function(g){ if(!g.length) return;
+      var out=[]; g.forEach(function(t){ if(CAP_PLINE.test(t)){ out.push({p:1,t:t}); return; } var m=t.match(CAP_PRX); if(m){ out.push({t:capClean(t.slice(0,m.index))},{p:1,t:t.slice(m.index)}); } else out.push({t:t}); });
+      for(var i=1;i<out.length;i++) if(out[i].p&&out[i-1].p&&/^(lg|large|med|md|reg|\d+\s*oz)\b/i.test(out[i].t)){ out[i-1].t+=' '+out[i].t; out.splice(i--,1); }   // "Sm $2.85   Lg $3.65" = one price
+      (cols[c]=cols[c]||[]).push(out); seq=seq.concat([out]); });
+    c+=(+td.getAttribute('colspan')||1); }); });
+  function read(list){ var items=[], names=[], multi=false;
+    function end(){ if(names.length) (multi?names:[names.join(' ')]).forEach(function(n){ items.push({name:n,price:null}); }); names=[]; multi=false; }
+    list.forEach(function(out){ var ns=out.filter(function(x){ return !x.p; }).map(function(x){ return x.t; }), ps=out.filter(function(x){ return x.p; }).map(function(x){ return capPrice(x.t); });
+      var last=items[items.length-1];
+      if(ns.length){ if(!ps.length&&!names.length&&ns.length===1&&last&&last.price&&/^(includes?\b|with\b|and\b|or\b|each\b|ea\b|\()/i.test(ns[0])){ last.price+=' '+ns[0]; return; }
+        if(ns.length>1) multi=true; names=names.concat(ns); }
+      if(!ps.length) return;
+      if(!names.length){ if(last&&last.price&&ps.length===1&&/^(lg|large)\b/i.test(ps[0])) last.price+=' '+ps[0]; else ps.forEach(function(p){ items.push({name:'',price:p}); loose++; }); return; }
+      var nm=multi?names:[names.join(' ')];
+      if(nm.length===ps.length) nm.forEach(function(n,i){ items.push({name:n,price:ps[i]}); });
+      else { nm.forEach(function(n){ items.push({name:n,price:null}); }); ps.forEach(function(p){ items.push({name:'',price:p}); }); loose++; }
+      names=[]; multi=false; });
+    end(); return items; }
+  var items=[]; Object.keys(cols).map(Number).sort(function(a,b){ return a-b; }).forEach(function(c){ items=items.concat(read(cols[c])); });
+  if(loose){ var N=[], P=[]; seq.forEach(function(o){ o.forEach(function(x){ (x.p?P:N).push(x.t); }); });   // columns don't line up → n names, n prices, left to right
+    if(N.length&&N.length===P.length) return N.map(function(n,i){ return {name:n,price:capPrice(P[i])}; }); }
+  return items; }
+function capMenuSection(tr){   // a [heading | nested grid(s)] row → [{label,items}], or null when it is not one
+  var td=Array.prototype.filter.call(tr.children,function(x){ return /^(TD|TH)$/.test(x.tagName); });
+  if(td.length<2||td[0].querySelector('table')||!td.slice(1).some(function(x){ return x.querySelector('table'); })) return null;
+  var lab=capClean((function t(n){ return n.nodeType===3?n.nodeValue:(n.tagName==='BR'?' ':Array.prototype.map.call(n.childNodes,t).join('')); })(td[0])), labs=(lab.match(CAP_MLAB)||[]).map(capClean), G=[];
+  td.slice(1).forEach(function(x){ var ts=Array.prototype.filter.call(x.querySelectorAll('table'),function(t){ return !t.querySelector('table'); }); (ts.length?ts:[x]).forEach(function(t){ var it=capGridItems(t); if(it.length) G.push(it); }); });
+  if(!G.length) return [];
+  var all=G.reduce(function(a,b){ return a.concat(b); },[]);
+  if(labs.length>1&&G.length===labs.length) return labs.map(function(l,i){ return {label:l,items:G[i]}; });   // several headings typed in one cell, one grid each
+  if(labs.length>1&&all.length===labs.length) return labs.map(function(l,i){ return {label:l,items:[all[i]]}; });
+  return [{label:labs.length>1?labs.join(' / '):lab,items:all}]; }
 function capTextRows(text){ return String(text||'').split(/\r?\n/).map(function(l){ return l.split('\t').map(function(c){ c=capClean(c); return c?[c]:[]; }); }).filter(function(r){ return r.some(function(c){ return c.length; }); }); }
 function capCellItems(lines, into){   // a cell's lines → [{name,price}] ; a name can wrap over 2–3 lines before its price
   var name=[], out=[];
@@ -1079,6 +1123,9 @@ function capParseMenuRows(rows, today){
       var dt=capMenuDate(wd,mi,dn,today); if(!dt){ dt=new Date(today.getFullYear(),mi,dn); warn.push(CAP_WD[wd]+' '+CAP_MONTHS[mi]+' '+dn+' is not a '+CAP_WD[wd]+' in any nearby year'); }
       cur={date:capYmd(dt),weekday:CAP_WD[wd],sections:[]}; sec=null; days.push(cur); return; }
     if(!cur) return;
+    if(r.secs){ r.secs.forEach(function(x){ var pv=cur.sections[cur.sections.length-1], noName=x.items.every(function(i){ return !i.name; });
+        if(noName&&pv&&pv.items.length===1&&!pv.items[0].price){ pv.items[0].price=x.items.map(function(i){ return i.price; }).join(' · '); return; }   // Christmas: the meal in one row, its prices in the next
+        cur.sections.push({label:x.label||(pv&&/feature|special/i.test(pv.label)?'Sides':''),items:x.items}); }); sec=null; return; }
     var cells=r.filter(function(c,ix){ return ix===0||c.length; }), first=r[0]||[], others=r.slice(1).filter(function(c){ return c.length; });
     var firstTxt=first.join(' '), firstIsLabel=first.length&&!/\$/.test(firstTxt);
     if(firstIsLabel&&(others.length||r.length>1||(sec===null)||firstTxt.length<=28&&!(sec&&sec.items.length&&!sec.items[sec.items.length-1].price))){
@@ -1096,7 +1143,10 @@ function capParseMenuRows(rows, today){
   var empty=days.filter(function(d){ return !d.sections.length; }).map(function(d){ return d.weekday; });
   if(empty.length===7) throw new Error('The days were found but no dishes — copy the page again (Ctrl+A, Ctrl+C), and tell Claude if it repeats.');
   if(empty.length) warn.push('no dishes read for '+empty.join(', '));
-  return {site:site, first_date:days[0].date, days:days, warn:warn, items:days.reduce(function(n,d){ return n+d.sections.reduce(function(k,s){ return k+s.items.length; },0); },0)};
+  var tot=0, off=[], nOff=0;   // does every dish have a price, every price a dish, every section a real heading?
+  days.forEach(function(d){ var n=0; d.sections.forEach(function(s){ var lab=(s.label.match(CAP_MLAB)||[]).length>0; s.items.forEach(function(i){ tot++; if(!lab||!i.name||!i.price) n++; }); }); if(n){ nOff+=n; off.push(d.weekday+' ('+n+')'); } });
+  if(off.length) warn.push('dish, price or heading unclear on '+off.join(', '));
+  return {site:site, first_date:days[0].date, days:days, warn:warn, jumbled:nOff>tot*0.15, items:days.reduce(function(n,d){ return n+d.sections.reduce(function(k,s){ return k+s.items.length; },0); },0)};
 }
 // menu PDF (the page saved/printed as PDF): text items with x/y → the same rows-of-cells-of-lines the HTML path produces
 function capPdfMenuRows(items){
@@ -1455,7 +1505,7 @@ function capAutoMenus(){ return capSb('GET','/cafeteria_menu?select=site,page,fi
   function site(){ if(i>=CAP_SITES.length) return Promise.resolve(); var st=CAP_SITES[i++];
     function page(p){ if(p>8) return Promise.resolve();
       return capAutoGet(capMenuUrl(st,p)).then(function(buf){ var P;
-        try{ P=capParseMenuRows(capHtmlRows(capAutoText(buf)),new Date()); if(P.site&&P.site!==st) throw new Error('the page says '+P.site); }
+        try{ P=capParseMenuRows(capHtmlRows(capAutoText(buf)),new Date()); if(P.site&&P.site!==st) throw new Error('the page says '+P.site); if(P.jumbled) throw new Error('jumbled'); }
         catch(e){ bad.push(st+' week '+p); return page(p+1); }
         var o=old.filter(function(x){ return x.site===st&&+x.page===p; })[0]; read++; if(P.warn.length) odd.push(st+' week '+p+': '+P.warn.join(', '));
         if(!o||sig(o.first_date,o.days)!==sig(P.first_date,P.days)) changed++;
