@@ -112,7 +112,7 @@
 </head>
 <body>
 <header>
-  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.77 · 21-Dec-2026</span></h1>
+  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.78 · 21-Dec-2026</span></h1>
   Unit <select id="unitSel" onchange="switchUnit()"></select>
   <span style="display:flex;gap:5px;align-items:center;font-size:12px;opacity:.95">· <input type="date" id="dateInp" onchange="onDatePick()" title="Pick a date to look back" style="font:inherit;padding:2px 6px;border-radius:5px;border:0"><button id="todayBtn" onclick="goToday()" style="display:none;font:inherit;font-weight:700;background:#2a4ea0;color:#fff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">Today</button><button id="histBtn" onclick="openHist()" title="Jump to a unit + date you entered before" style="font:inherit;font-weight:700;background:#1f3a78;color:#cfe0ff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">🕑 History</button></span>
   <span id="syncst" class="syncst" onclick="syncSetup()" title="Cross-device sync — click to set your private passphrase (same on every device)">sync off</span>
@@ -950,6 +950,7 @@ function capLines(items){   // cluster items into text lines (similar y), each s
 }
 function capParseCardio(items, nowIso){
   var all=capLines(items), txt=all.map(function(l){ return l.text; }).join('\n');
+  if(/on-?call\s+list\s+coming\s+soon/i.test(txt.replace(/\s+/g,' '))){ var np=new Error('That list isn\'t posted yet (the intranet shows "On-call List Coming Soon").'); np.notPosted=true; throw np; }
   // month + year: the title ("OCTOBER 2026"), else the "Month 10 / Year 2026" boxes
   var mi=-1, yr=0, m=txt.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b/i);
   if(m){ mi=capMonthIx(m[1]); yr=+m[2]; }
@@ -972,10 +973,10 @@ function capParseCardio(items, nowIso){
   // per column: text lines; a line starting with the expected day number opens that day's cell
   var days={}, unknown={};
   for(var c=0;c<7;c++){
-    var ci=items.filter(function(i){ return i.y>hy+2&&i.y<legY-1&&colOf(i.x)===c; }), ls=capLines(ci), marks=[];
+    var ci=items.filter(function(i){ return i.y>hy+2&&i.y<legY-1&&colOf(i.x)===c; }), ls=capLines(ci), marks=[], cl=Math.max(left[c],ci.length?Math.min.apply(null,ci.map(function(i){ return i.x; })):left[c]);   // real left edge: header words are left-aligned, so a short one (Friday) puts left[c] too far left
     var exp=[]; for(var n=((c-fw+7)%7)+1;n<=last;n+=7) exp.push(n);
     ls.forEach(function(l,ix){ var dm=l.text.match(/^(\d{1,2})(?=\s|$)(?!\s*-)/); if(!dm) return; var dn=+dm[1];
-      if(l.x-left[c]>sp*0.45) return;                       // a day number sits at the cell's left
+      if(l.x-cl>sp*0.45) return;                       // a day number sits at the cell's left
       marks.push({ix:ix,n:dn,y:l.y,ok:exp.indexOf(dn)>=0}); });
     // previous-month spill-over sits in the first row, next-month in the last: keep the expected numbers in rising order
     // (a spill-over number can equal one of this column's own dates, e.g. Feb 23 above Mar 2…23 — so take the longest rising run, top to bottom)
@@ -1002,7 +1003,7 @@ function capParseCardio(items, nowIso){
       var o=pick(oc), s2=pick(st);
       days[mk.n]={day:o[0],oncall:o[1],stemi_day:ex(s2[0]),stemi_oncall:ex(s2[1]),consults:ex(cons)}; });
   }
-  var P=capCardioFinish(yr,mi,days,nowIso); P.unknown=Object.keys(unknown); P.legendN=Object.keys(legend).length; return P;
+  var P=capCardioFinish(yr,mi,days,nowIso); P.unknown=Object.keys(unknown); P.legendN=Object.keys(legend).length; P.legendNames=Object.keys(legend).map(function(k){ return legend[k].split(' ').pop(); }); return P;
 }
 function capCardioFinish(yr,mi,days,nowIso){   // days {1..last:{day,oncall,stemi_day,stemi_oncall,consults}} → rows + the sanity check
   var last=new Date(yr,mi+1,0).getDate(), fw=new Date(yr,mi,1).getDay(), missing=[], rows=[];
@@ -1429,15 +1430,15 @@ function capAutoPetal(){ return capAutoGet(capPetalUrl()).then(function(text){ v
   return capAutoStored(P.from,P.to).then(function(old){ var D=capAutoDiff(P.rows,old);
     if(D.blanked>CAP_AUTO_BLANK) throw new Error(D.blanked+' filled days would turn blank — not uploaded, check PetalMD and paste it if that is right');
     return capUpsert('oncall_roster','date,unit,role',D.rows).then(function(){ return {k:'ok',t:'Intensivists to '+capShort(P.to)+': '+capAutoNote(D),changed:D.changed}; }); }); }); }
-// uploaded without a look only when every day was read, all initials are in the legend, and every surname has been on a
-// cardiology list before; otherwise the usual preview waits on this tab.
+// uploaded without a look only when every day was read, all initials are in the legend, and every surname is in the
+// legend or has been on a cardiology list before; otherwise the usual preview waits on this tab.
 function capAutoCard(off){ var r=capMonthRange(off), yr=+r.a.slice(0,4), base=CAP_INTRA+'/rqhr/oncallLists/', tail='/cardiologyRGH-'+r.name+'.pdf', mm=('0'+r.m).slice(-2);
   return capAutoGet(base+mm+tail).catch(function(e){ if(e.status===404&&r.m<10) return capAutoGet(base+r.m+tail); throw e; })
   .then(capPdfItems).then(function(items){ var P=capParseCardio(items,new Date().toISOString());
     if(P.month!==r.m-1||P.year!==yr) throw new Error('the PDF on the intranet is still '+CAP_MONTHS[P.month]+' '+P.year);
     return Promise.all([capAutoStored(r.a,capYmd(capAddDays(capFromYmd(r.b),-1))),
       capvAll('/oncall_roster?select=date,role,name&source=eq.cardiology-pdf&role=in.(day,oncall)&order=date.asc,role.asc')]).then(function(q){
-      var D=capAutoDiff(P.rows,q[0]), known={}, odd=[]; q[1].forEach(function(x){ if(x.name) known[x.name]=1; });
+      var D=capAutoDiff(P.rows,q[0]), known={}, odd=[]; q[1].forEach(function(x){ if(x.name) known[x.name]=1; }); P.legendNames.forEach(function(n){ known[n]=1; });
       P.rows.forEach(function(x){ if((x.role==='day'||x.role==='oncall')&&x.name&&!known[x.name]&&odd.indexOf(x.name)<0) odd.push(x.name); });
       var why=P.missing.length?P.missing.length+' day(s) could not be read':(P.unknown.length?'initials not in the legend: '+P.unknown.join(', '):(odd.length?'new surname: '+odd.join(', '):(D.blanked>CAP_AUTO_BLANK?D.blanked+' filled entries would turn blank':'')));
       if(why){ if(!D.changed) return {k:'ok',t:'Cardiology '+r.name+': no changes',changed:0};
@@ -1451,7 +1452,8 @@ function capAutoRun(force){ if(!capAuto.ready||capAuto.busy) return Promise.reso
   capAuto.busy=true; capAuto.log=[]; capPaint(); var i=0;
   function next(){ if(i>=jobs.length) return Promise.resolve(); var j=jobs[i++];
     return j[2]().then(function(r){ if(r.k==='ok') capAutoAt(j[0]+capMonthRange(0).a,Date.now()); capAuto.log.push(r); },
-      function(e){ capAuto.log.push(j[0]==='card1'&&e.status===404?{k:'ok',t:j[1]+': not posted yet'}:{k:'err',t:j[1]+': '+e.message}); }).then(next); }
+      function(e){ var np=e.notPosted||(j[0]==='card1'&&e.status===404); if(np) capAutoAt(j[0]+capMonthRange(0).a,Date.now());
+        capAuto.log.push(np?{k:'ok',t:j[1]+': not posted yet'}:{k:'err',t:j[1]+': '+e.message}); }).then(next); }
   return next().then(function(){ capAuto.busy=false; capPaint();
     var say=capAuto.log.filter(function(x){ return x.k!=='ok'||x.changed; });
     if(say.length&&typeof flashMsg==='function') try{ flashMsg('🔄 Rosters — '+say.map(function(x){ return x.t; }).join(' · ')+(say.some(function(x){ return x.k!=='ok'; })?' (see Capture tab)':'')); }catch(e){}
