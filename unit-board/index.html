@@ -112,7 +112,7 @@
 </head>
 <body>
 <header>
-  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.76 · 21-Dec-2026</span></h1>
+  <h1>🏥 ICU Unit Board <span style="font-weight:400;opacity:.7;font-size:11px">v2.77 · 21-Dec-2026</span></h1>
   Unit <select id="unitSel" onchange="switchUnit()"></select>
   <span style="display:flex;gap:5px;align-items:center;font-size:12px;opacity:.95">· <input type="date" id="dateInp" onchange="onDatePick()" title="Pick a date to look back" style="font:inherit;padding:2px 6px;border-radius:5px;border:0"><button id="todayBtn" onclick="goToday()" style="display:none;font:inherit;font-weight:700;background:#2a4ea0;color:#fff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">Today</button><button id="histBtn" onclick="openHist()" title="Jump to a unit + date you entered before" style="font:inherit;font-weight:700;background:#1f3a78;color:#cfe0ff;border:0;border-radius:5px;padding:3px 9px;cursor:pointer">🕑 History</button></span>
   <span id="syncst" class="syncst" onclick="syncSetup()" title="Cross-device sync — click to set your private passphrase (same on every device)">sync off</span>
@@ -1238,7 +1238,7 @@ function capPaint(){
   var g=document.getElementById('capgrid'); if(!g) return; var dueEl=document.getElementById('capdue'), due=capDue();
   if(dueEl) dueEl.innerHTML=due.length?'<div class="capdue">⏰ Due now'+due.map(function(x){ return '<div>• '+esc(x)+'</div>'; }).join('')+'</div>':'';
   var S=capStatus(), th=capMonthRange(0), nx=capMonthRange(1), cyc=capCycle();
-  var h='<div class="capcard"><h3>Intensivists '+capStHTML(S.petal)+'</h3>'
+  var h=capAutoHTML()+'<div class="capcard"><h3>Intensivists '+capStHTML(S.petal)+'</h3>'
     +'<button class="capbtn" onclick="capOpen(capPetalUrl())">Open PetalMD ↗</button>'
     +'<div class="capins">Press <b>Ctrl+A, Ctrl+C</b> in the new tab, close it, then <b>Ctrl+V</b> here.</div>'
     +'<div class="capzone" tabindex="0">Paste here (Ctrl+V)</div>'+capResHTML(capRes.petal)+'</div>';
@@ -1376,6 +1376,96 @@ function capMenuCommit(P,site,page){   // → result line {k,t,w,next}; a page i
     return capUpsert('cafeteria_menu','site,page',[{site:site,page:page,first_date:P.first_date,days:P.days,imported_at:new Date().toISOString()}]).then(function(){
       var cyc=capCycle()[site];
       return {k:'ok',t:'✓ '+site+' week '+page+' — '+capShort(P.first_date)+' → '+capShort(P.days[6].date)+', '+P.items+' dishes',w:P.warn.join(' · '),next:(cyc&&page>=cyc)?null:{site:site,page:page+1}}; }); }); }
+
+// ───────────────────────── auto-update (22-Dec-2026) ─────────────────────────
+// The board itself can't read PetalMD or the intranet (no CORS, http). A small userscript (CAP_USERJS, installed once in the
+// hospital browser) fetches ONLY those two sources when asked; everything else — when, parsing, checks, upload — is here,
+// so it updates with the board. No userscript on this PC → nothing changes, paste / drop work as before.
+var CAP_USERJS=[
+'// ==UserScript==',
+'// @name         ICU Board - roster auto-update',
+'// @namespace    icu-unit-board',
+'// @version      1.0',
+'// @description  Lets the ICU Unit Board read the PetalMD on-call schedule and the cardiology on-call PDF. Nothing else.',
+'// @match        https://nvdberg.github.io/app-pages/unit-board/*',
+'// @grant        GM_xmlhttpRequest',
+'// @connect      console.petal-health.com',
+'// @connect      rqhintranet.rqhealth.ca',
+'// @noframes',
+'// ==/UserScript==',
+'(function(){',
+'  var OK=[/^https:\\/\\/console\\.petal-health\\.com\\/api\\/v3\\.1\\/hospitals\\/13354\\/dashboards\\/console_layout_rows\\?[\\w=&-]+$/,',
+'          /^http:\\/\\/rqhintranet\\.rqhealth\\.ca\\/rqhr\\/oncallLists\\/\\d{1,2}\\/cardiologyRGH-[A-Z][a-z]+\\.pdf$/];',
+'  function say(m){ m.ubsync="ext"; window.postMessage(m,location.origin); }',
+'  window.addEventListener("message",function(e){',
+'    var d=e.data; if(e.origin!==location.origin||!d||d.ubsync!=="board") return;',
+'    if(d.type==="ping") return say({type:"ready"});',
+'    if(d.type!=="get") return;',
+'    var url=String(d.url);',
+'    if(!OK.some(function(r){ return r.test(url); })) return say({type:"got",id:d.id,error:"address not allowed"});',
+'    var pdf=/\\.pdf$/.test(url), fail=function(why){ return function(){ say({type:"got",id:d.id,error:why}); }; };',
+'    GM_xmlhttpRequest({method:"GET",url:url,responseType:pdf?"arraybuffer":"text",timeout:30000,',
+'      onload:function(r){ say({type:"got",id:d.id,status:r.status,body:pdf?r.response:r.responseText}); },',
+'      onerror:fail("could not be reached"),ontimeout:fail("timed out"),onabort:fail("was cancelled")});',
+'  });',
+'  say({type:"ready"});',
+'})();'].join('\n');
+var CAP_AUTO_H=12, CAP_AUTO_BLANK=10;   // look again after 12 h · stop for review if more than 10 filled days would turn blank
+var capAuto={ready:false,busy:false,wait:{},n:0,log:[]};
+function capAutoGet(url){ return new Promise(function(ok,no){ var id=++capAuto.n, tm=setTimeout(function(){ delete capAuto.wait[id]; no(new Error('no answer')); },40000);
+  capAuto.wait[id]=function(d){ clearTimeout(tm); delete capAuto.wait[id]; if(d.error) return no(new Error(d.error)); if(d.status!==200){ var e=new Error('error '+d.status); e.status=d.status; return no(e); } ok(d.body); };
+  window.postMessage({ubsync:'board',type:'get',id:id,url:url},location.origin); }); }
+function capAutoAt(k,set){ try{ var o=JSON.parse(localStorage.getItem('ub_cap_auto')||'{}')||{}; if(set){ o[k]=set; localStorage.setItem('ub_cap_auto',JSON.stringify(o)); } return o[k]||0; }catch(e){ return 0; } }
+// new rows against what is stored → what to upload. Hand-entered ('manual') rows are kept. Pure.
+function capAutoDiff(rows, old){ var ix={}, out={rows:[],changed:0,blanked:0,manual:0};
+  old.forEach(function(o){ ix[String(o.date).slice(0,10)+'|'+o.unit+'|'+o.role]=o; });
+  rows.forEach(function(r){ var o=ix[r.date+'|'+r.unit+'|'+r.role]; if(o&&o.source==='manual'){ out.manual++; return; }
+    out.rows.push(r); if((o&&o.name||null)!==(r.name||null)){ out.changed++; if(o&&o.name&&!r.name) out.blanked++; } });
+  return out; }
+function capAutoStored(a,b){ return capvAll('/oncall_roster?select=date,unit,role,name,source&date=gte.'+a+'&date=lte.'+b+'&order=date.asc,unit.asc,role.asc'); }
+function capAutoNote(D){ return D.changed+' change'+(D.changed===1?'':'s')+(D.manual?', '+D.manual+' hand-entered kept':'')+(D.blanked?', '+D.blanked+' now blank':''); }
+function capAutoPetal(){ return capAutoGet(capPetalUrl()).then(function(text){ var P=capParsePetal(text,new Date().toISOString());
+  if(P.labels<6) throw new Error('only '+P.labels+' of 6 rota rows came back — not uploaded, use Open PetalMD');
+  return capAutoStored(P.from,P.to).then(function(old){ var D=capAutoDiff(P.rows,old);
+    if(D.blanked>CAP_AUTO_BLANK) throw new Error(D.blanked+' filled days would turn blank — not uploaded, check PetalMD and paste it if that is right');
+    return capUpsert('oncall_roster','date,unit,role',D.rows).then(function(){ return {k:'ok',t:'Intensivists to '+capShort(P.to)+': '+capAutoNote(D),changed:D.changed}; }); }); }); }
+// uploaded without a look only when every day was read, all initials are in the legend, and every surname has been on a
+// cardiology list before; otherwise the usual preview waits on this tab.
+function capAutoCard(off){ var r=capMonthRange(off), yr=+r.a.slice(0,4), base=CAP_INTRA+'/rqhr/oncallLists/', tail='/cardiologyRGH-'+r.name+'.pdf', mm=('0'+r.m).slice(-2);
+  return capAutoGet(base+mm+tail).catch(function(e){ if(e.status===404&&r.m<10) return capAutoGet(base+r.m+tail); throw e; })
+  .then(capPdfItems).then(function(items){ var P=capParseCardio(items,new Date().toISOString());
+    if(P.month!==r.m-1||P.year!==yr) throw new Error('the PDF on the intranet is still '+CAP_MONTHS[P.month]+' '+P.year);
+    return Promise.all([capAutoStored(r.a,capYmd(capAddDays(capFromYmd(r.b),-1))),
+      capvAll('/oncall_roster?select=date,role,name&source=eq.cardiology-pdf&role=in.(day,oncall)&order=date.asc,role.asc')]).then(function(q){
+      var D=capAutoDiff(P.rows,q[0]), known={}, odd=[]; q[1].forEach(function(x){ if(x.name) known[x.name]=1; });
+      P.rows.forEach(function(x){ if((x.role==='day'||x.role==='oncall')&&x.name&&!known[x.name]&&odd.indexOf(x.name)<0) odd.push(x.name); });
+      var why=P.missing.length?P.missing.length+' day(s) could not be read':(P.unknown.length?'initials not in the legend: '+P.unknown.join(', '):(odd.length?'new surname: '+odd.join(', '):(D.blanked>CAP_AUTO_BLANK?D.blanked+' filled entries would turn blank':'')));
+      if(why){ if(!D.changed) return {k:'ok',t:'Cardiology '+r.name+': no changes',changed:0};
+        if(capCardio&&!capCardio.done) throw new Error('needs a look ('+why+') — finish the preview that is open, then Update now');
+        capCardio={P:P,blocked:P.missing.length>0}; capCardioMsg(); return {k:'look',t:'Cardiology '+r.name+' needs a look before upload — '+why}; }
+      return capUpsert('oncall_roster','date,unit,role',D.rows).then(function(){ return {k:'ok',t:'Cardiology '+r.name+': '+capAutoNote(D),changed:D.changed}; }); }); }); }
+function capAutoRun(force){ if(!capAuto.ready||capAuto.busy) return Promise.resolve(); var now=Date.now();
+  var jobs=[['petal','Intensivists',capAutoPetal],['card0','Cardiology '+capMonthRange(0).name,function(){ return capAutoCard(0); }]];
+  if(new Date().getDate()>=20) jobs.push(['card1','Cardiology '+capMonthRange(1).name,function(){ return capAutoCard(1); }]);
+  jobs=jobs.filter(function(j){ return force||now-capAutoAt(j[0]+capMonthRange(0).a)>CAP_AUTO_H*3600000; }); if(!jobs.length) return Promise.resolve();
+  capAuto.busy=true; capAuto.log=[]; capPaint(); var i=0;
+  function next(){ if(i>=jobs.length) return Promise.resolve(); var j=jobs[i++];
+    return j[2]().then(function(r){ if(r.k==='ok') capAutoAt(j[0]+capMonthRange(0).a,Date.now()); capAuto.log.push(r); },
+      function(e){ capAuto.log.push(j[0]==='card1'&&e.status===404?{k:'ok',t:j[1]+': not posted yet'}:{k:'err',t:j[1]+': '+e.message}); }).then(next); }
+  return next().then(function(){ capAuto.busy=false; capPaint();
+    var say=capAuto.log.filter(function(x){ return x.k!=='ok'||x.changed; });
+    if(say.length&&typeof flashMsg==='function') try{ flashMsg('🔄 Rosters — '+say.map(function(x){ return x.t; }).join(' · ')+(say.some(function(x){ return x.k!=='ok'; })?' (see Capture tab)':'')); }catch(e){}
+    if(typeof capViewLoad==='function') capViewLoad(true); return capRefresh(); }); }
+function capAutoHTML(){ var h='<div class="capcard" style="grid-column:1/-1"><h3>Auto-update <span class="capst '+(capAuto.ready?'g':'n')+'">'+(capAuto.busy?'updating…':(capAuto.ready?'on':'not set up in this browser'))+'</span></h3>';
+  if(capAuto.ready){ h+='<div class="capins">Intensivists and RGH cardiology update by themselves when the board is open here, about every '+CAP_AUTO_H+' h.</div><button class="capbtn" '+(capAuto.busy?'disabled ':'')+'onclick="capAutoRun(true)">Update now</button>'; }
+  else h+='<details class="capalt" style="margin-top:0"><summary>Set up once on the hospital PC</summary><div class="capins">1 · Check that hospital IT allows the <b>Tampermonkey</b> browser extension, then install it from the Edge or Chrome store. 2 · <button class="capbtn s" style="margin:0 2px" onclick="copyText(CAP_USERJS);this.textContent=\'✓ Script copied\'">Copy script</button> 3 · Tampermonkey → <b>Create a new script</b>, replace everything with the copied script, save. 4 · Reload the board. If Tampermonkey asks, allow PetalMD and the intranet.</div></details>';
+  return h+capAuto.log.map(function(x){ return '<div class="capres '+(x.k==='ok'?'ok':'err')+'">'+esc(x.t)+'</div>'; }).join('')+'</div>'; }
+(function(){ if(typeof window==='undefined'||!window.addEventListener) return;
+  window.addEventListener('message',function(e){ var d=e.data; if(e.origin!==location.origin||!d||d.ubsync!=='ext') return;
+    if(d.type==='ready'){ if(!capAuto.ready){ capAuto.ready=true; setTimeout(function(){ capPaint(); capAutoRun(false); },1500); } }
+    else if(d.type==='got'&&capAuto.wait[d.id]) capAuto.wait[d.id](d); });
+  window.postMessage({ubsync:'board',type:'ping'},location.origin);
+  setInterval(function(){ capAutoRun(false); },1800000); })();
 
 // ───────────────────────── viewers: 📟 On call · 🍽 Menu (read-only, straight from Supabase) ─────────────────────────
 var capView={roster:null,menus:null,err:null,at:0,busy:false,off:0};
